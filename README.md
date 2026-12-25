@@ -1,12 +1,12 @@
 # Retail Customer & Orders Lakehouse
 
-**End-to-end data engineering project using Databricks Free Edition, Apache Spark, Delta Lake, Unity Catalog, Lakeflow Jobs, and GitHub.**
+End-to-end data engineering project using **Databricks Free Edition, Apache Spark, PySpark, Delta Lake, Unity Catalog, Lakeflow Jobs, Python, SQL, and GitHub**.
 
-> Portfolio project / learning implementation. This repository demonstrates an enterprise-style lakehouse design in Databricks Free Edition. It is not a claim of a production deployment or of enterprise-grade security controls being enabled.
+> **Portfolio / learning implementation:** This repository demonstrates an enterprise-style lakehouse design in Databricks Free Edition. It is not a claim of a production deployment or that enterprise-grade security controls are enabled.
 
 ## 1. Project overview
 
-This project implements a retail customer and orders data platform using the Medallion Architecture. Source customer and order CSV files are generated and stored in a Unity Catalog Volume. The data is processed through Bronze, Silver, and Gold layers, then checked through a reusable data-quality framework.
+This project implements a retail customer and orders data platform using the **Medallion Architecture**. Sample customer and order CSV files are generated and stored in a Unity Catalog Volume. Data is processed through Bronze, Silver, and Gold layers and evaluated using a reusable data-quality framework.
 
 The project demonstrates:
 
@@ -40,24 +40,36 @@ The pipeline preserves raw input, applies explicit validation rules, separates r
 | Version control | Git / GitHub |
 | Data architecture | Medallion (Bronze, Silver, Gold) |
 
-## 4. Architecture
+## 4. Solution architecture
 
 ```mermaid
 flowchart TD
-    A["Generated customer and order CSV files"] --> B["Unity Catalog Volume: landing"]
-    B --> C["Bronze Delta tables"]
-    C --> D["Silver validation and standardization"]
-    D --> E["Gold business aggregations"]
-    D --> F["Rejected-record tables"]
-    E --> G["Business analytics and reporting"]
-    D --> H["Data Quality Framework"]
-    E --> H
-    H --> I["DQ rule results, rejected records, summary"]
+    A["Retail source CSV files<br/>Customers and Orders"]
+    B["Unity Catalog Volume<br/>Landing"]
+    C["Bronze Layer<br/>Raw Delta + ingestion metadata"]
+    D["Silver Layer<br/>Standardize, validate, deduplicate"]
+    R["Rejected Records<br/>Customer and order rejects"]
+    E["Gold Layer<br/>Customer, state and order KPIs"]
+    Q["Data Quality Framework<br/>Rules and reconciliation"]
+    G["Unity Catalog<br/>Tables, metadata and lineage"]
+    J["Lakeflow Jobs<br/>Pipeline orchestration"]
+
+    A --> B --> C --> D
+    D --> R
+    D --> E
+    E --> Q
+    C -. governed tables .-> G
+    D -. governed tables .-> G
+    E -. governed tables .-> G
+    J -. orchestrates .-> C
+    J -. orchestrates .-> D
+    J -. orchestrates .-> E
+    J -. orchestrates .-> Q
 ```
 
 ### Medallion layers
 
-| Layer | Responsibility | Main tables |
+| Layer | Responsibility | Main tables / objects |
 |---|---|---|
 | Landing | Source CSV files | `landing/customers`, `landing/orders` |
 | Bronze | Raw source preservation and ingestion metadata | `bronze_customers`, `bronze_orders` |
@@ -68,10 +80,10 @@ flowchart TD
 
 ## 5. Unity Catalog objects
 
-- Catalog: `retail_lakehouse`
-- Schema: `customer_orders`
-- Volume: `landing`
-- Landing path: `/Volumes/retail_lakehouse/customer_orders/landing`
+- **Catalog:** `retail_lakehouse`
+- **Schema:** `customer_orders`
+- **Volume:** `landing`
+- **Landing path:** `/Volumes/retail_lakehouse/customer_orders/landing`
 
 The project verification captured 12 permanent tables in `retail_lakehouse.customer_orders`.
 
@@ -138,11 +150,13 @@ Expected state-level revenue:
 | Virginia | 2 | $400.00 |
 | New York | 0 | $0.00 |
 
+These are expected results derived from the sample records. Use current execution outputs and evidence screenshots when reporting actual run results.
+
 ## 8. Data quality framework
 
 The framework evaluates customer completeness, uniqueness, email validity, state completeness, order completeness, positive order amount, customer referential integrity, Bronze-to-Silver reconciliation, and Gold KPI consistency.
 
-The implemented quality output tables are:
+Implemented quality output tables:
 
 - `dq_rule_results`
 - `dq_rejected_records`
@@ -152,26 +166,35 @@ A failed quality rule is a reported data-quality outcome; it is not automaticall
 
 ## 9. Lakeflow Jobs orchestration
 
-The validated workflow is named:
+The workflow is named:
 
 `Retail_Customer_Orders_Lakehouse_Pipeline`
 
-Task dependency design:
+The intended task dependency design is shown below. Customers Bronze and Orders Bronze can run after source generation; Customers Silver and Orders Silver depend on their respective Bronze outputs, and Orders Silver also depends on Customers Silver for customer-reference validation. Gold runs after the Silver outputs, followed by the data-quality framework.
 
 ```mermaid
 flowchart TD
-    A["02 Source Data Generation"] --> B["03 Customers Bronze"]
-    A --> C["05 Orders Bronze"]
-    B --> D["04 Customers Silver"]
-    C --> E["06 Orders Silver"]
-    D --> F["07 Gold Aggregations"]
+    A["02 Source Data Generation"]
+    B["03 Customers Bronze"]
+    C["05 Orders Bronze"]
+    D["04 Customers Silver"]
+    E["06 Orders Silver"]
+    F["07 Gold Aggregations"]
+    H["09 Data Quality Framework"]
+
+    A --> B
+    A --> C
+    B --> D
+    C --> E
+    D --> E
+    D --> F
     E --> F
-    F --> G["09 Data Quality Framework"]
+    F --> H
 ```
 
 The project owner observed a successful run in Databricks Jobs & Pipelines after correcting the missing PySpark functions import in the source-generation notebook.
 
-Notebook 08 is a utility demonstration notebook and is not a required production task in the main data pipeline.
+Notebook 08 is a utility demonstration notebook and is not a required task in the main pipeline.
 
 ## 10. Unity Catalog governance
 
@@ -182,24 +205,35 @@ Verified in the workspace:
 - Gold table metadata was inspected.
 - Unity Catalog lineage for `gold_customer_sales` displayed `silver_orders` and `silver_customers` as upstream tables, with related notebook and job assets.
 
-Permission review:
+### Permission review
 
-- `SHOW GRANTS` queries were executed for the catalog, schema, and Gold table.
-- Those queries returned no rows in the captured results. This is documented as **no explicit grant rows returned**, not as proof that no one has access.
-- Table owner was not conclusively captured in the available evidence and should be verified separately before claiming ownership.
+`SHOW GRANTS` queries were executed for the catalog, schema, and Gold table. Those queries returned no rows in the captured results. This is documented as **no explicit grant rows returned**, not as proof that no one has access.
 
-See [architecture/governance.md](architecture/governance.md).
+Table owner was not conclusively captured in the available evidence and should be verified separately before claiming ownership.
+
+See [`architecture/governance.md`](architecture/governance.md).
 
 ## 11. Repository structure
 
 ```text
 retail-customer-orders-lakehouse/
 ├── README.md
+├── .gitignore
 ├── architecture/
 │   ├── solution_architecture.md
 │   ├── medallion_architecture.md
 │   ├── data_flow.md
 │   └── governance.md
+├── evidence/
+│   ├── README.md
+│   ├── catalog_table_inventory_tables.png
+│   ├── customer_bronze.png
+│   ├── customer_source_data.png
+│   ├── gold_customer_sales_schema.png
+│   ├── lakeflow_job_run_history.png
+│   └── unity_catalog_gold_customer_sales_lineage.png
+├── jobs/
+│   └── retail_job.yml
 ├── notebooks/
 │   ├── 01_Project_Setup
 │   ├── 02_Source_Data_Generation
@@ -210,14 +244,20 @@ retail-customer-orders-lakehouse/
 │   ├── 07_Gold_Aggregations
 │   ├── 08_Python_Engineering_Utilities
 │   └── 09_Data_Quality_Framework
-├── src/
-├── tests/
-├── jobs/
 ├── sql/
-└── evidence/
+├── src/
+│   ├── __init__.py
+│   ├── data_quality.py
+│   ├── transformations.py
+│   └── utilities.py
+└── tests/
+    ├── __init__.py
+    ├── conftest.py
+    ├── test_data_quality.py
+    └── test_transformations.py
 ```
 
-The `src/`, `tests/`, `jobs/`, and `sql/` folders are intended locations for reusable modules, automated tests, exported job configuration, and analytics SQL as those artifacts are added. Do not represent placeholder folders as completed implementation.
+The tree lists the files previously identified in the repository. Confirm the current GitHub contents before adding or renaming any paths.
 
 ## 12. How to reproduce
 
@@ -248,19 +288,28 @@ Potential next enhancements:
 - Add dashboarding over Gold and DQ summary tables.
 - Add CI checks and deployment automation.
 
-## 14. Evidence
+## 14. Implementation evidence
 
-Add genuine screenshots from your own Databricks workspace to `evidence/`. Suggested evidence:
+The `evidence/` folder contains screenshots captured from the Databricks workspace. The current evidence files document selected implementation views:
 
-- Bronze and Silver validation outputs.
-- Gold aggregation results.
-- Data-quality rule results and summary.
-- Successful Lakeflow Job run.
-- Unity Catalog table listing.
-- Unity Catalog lineage graph.
+| Evidence file | What it demonstrates |
+|---|---|
+| `customer_source_data.png` | Generated customer source data |
+| `customer_bronze.png` | Customer Bronze notebook / ingestion view |
+| `catalog_table_inventory_tables.png` | Unity Catalog table inventory |
+| `gold_customer_sales_schema.png` | Gold customer sales table schema / metadata |
+| `lakeflow_job_run_history.png` | Lakeflow Job run history, including the successful run |
+| `unity_catalog_gold_customer_sales_lineage.png` | Unity Catalog lineage for Gold customer sales |
+
+Add additional genuine screenshots as they become available, especially Silver validation outputs, Gold KPI results, and data-quality rule results. Do not describe an output as evidenced unless the corresponding screenshot or other verification is committed.
 
 Do not commit access tokens, credentials, secrets, or confidential customer data.
 
 ## 15. Author and project status
 
-This repository is a technical portfolio demonstration of Databricks lakehouse engineering, orchestration, data quality, and governance concepts. Update this section with your preferred public profile links and the final verified implementation status before publishing.
+**Author:** Balaji Lakshminarayanan
+
+- [LinkedIn](https://linkedin.com/in/balaji-l-14526b1b/)
+- [GitHub profile](https://github.com/balajil1982)
+
+This repository is a technical portfolio demonstration of Databricks lakehouse engineering, orchestration, data quality, and governance concepts. The core notebook workflow and workspace artifacts have been developed; continue to update this README and the evidence folder as further validation, tests, and enhancements are completed.
